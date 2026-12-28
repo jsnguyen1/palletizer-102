@@ -185,6 +185,16 @@ class Palletizer(Generic, EasyResource):  # noqa: F405  (Generic comes from the 
         if verb == "pack":
             return {"placed": await self.pack()}
 
+        # autopack: place while there is room, swap full trays.
+        if verb == "autopack":
+            max_boxes_to_pack = command.get("max_boxes_to_pack")
+            if max_boxes_to_pack is not None:
+                try:
+                    max_boxes_to_pack = int(max_boxes_to_pack)
+                except (TypeError, ValueError):
+                    return {"error": "max_boxes_to_pack must be a number"}
+            return await self.autopack(max_boxes_to_pack)
+
         # clear: empty the pallet, the scene, and the progress.
         if verb == "clear":
             await self.clear_boxes()
@@ -276,6 +286,20 @@ class Palletizer(Generic, EasyResource):  # noqa: F405  (Generic comes from the 
         for i in range(self.columns * self.rows * self.layers):
             await self.place()
         return len(self.placed)
+
+    async def autopack(self, max_boxes_to_pack=None):
+        """The loop: place while there is room, swap a full tray."""
+        if max_boxes_to_pack is None:
+            max_boxes_to_pack = self.columns * self.rows * self.layers
+        packed = 0
+        while packed < max_boxes_to_pack:
+            if not await self.pallet_has_room():
+                await self.swap_tray()
+                continue
+            await self.place()
+            packed += 1
+            self.logger.info(f"autopack: {packed}/{max_boxes_to_pack} boxes packed")
+        return {"Number Packed": packed, "Max Boxes": max_boxes_to_pack}
 
     # --------------------------------------------------------------- motion
 
